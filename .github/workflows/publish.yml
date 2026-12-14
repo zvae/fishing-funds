@@ -1,57 +1,19 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
-# This workflow will install Deno and run tests across stable and canary builds on Windows, Ubuntu and macOS.
-# For more information see: https://github.com/denoland/setup-deno
-
-name: Build
+name: Build release draft
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release-stable
+  cancel-in-progress: false
+
 jobs:
-  build_release:
-    runs-on: macos-latest # runs a publish on macOS
-
-    steps:
-      - name: Setup repo
-        uses: actions/checkout@v4
-        with:
-          ssh-key: ${{ secrets.SSH_KEY }}
-          submodules: recursive
-
-      - name: Cache electron-builder
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.os == 'macOS' && '~/Library/Caches/electron' || '' }}
-            ${{ runner.os == 'Linux' && '~/.cache/electron' || '' }}
-            ${{ runner.os == 'Windows' && '~/AppData/Local/electron' || '' }}
-          key: ${{ runner.os }}-electron-${{ hashFiles('package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-electron-
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: latest
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: "pnpm"
-
-      - name: Install dependencies
-        run: pnpm i
-
-      - name: Run build
-        run: pnpm release-all
-        env:
-          USE_HARD_LINKS: false
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Codecov
-        uses: codecov/codecov-action@v1.5.2
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      channel: stable

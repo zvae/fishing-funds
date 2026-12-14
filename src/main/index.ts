@@ -6,6 +6,7 @@ import {
   nativeImage,
   nativeTheme,
   clipboard,
+  ClipboardItem,
   dialog,
   webContents,
   shell,
@@ -34,6 +35,7 @@ import {
   isSupportBlurBg,
 } from './util';
 import HttpClient from './httpClient';
+import { restartApplication } from './lifecycle';
 import * as Enums from '../renderer/utils/enums';
 
 let mb: Menubar;
@@ -41,7 +43,7 @@ let openBackupFilePath = '';
 let ua = '';
 let fakeUA = '';
 let proxyMode = '';
-let openai: OpenAI;
+let openai: OpenAI | undefined;
 
 // FIXME: 部分库缺少对ESM的支持
 global.__filename = url.fileURLToPath(import.meta.url);
@@ -112,6 +114,10 @@ function main() {
   const appUpdater = new AppUpdater({ mb });
   const touchBarManager = new TouchBarManager([], mb);
   const contextMenuManager = new ContextMenuManager({ mb, updater: appUpdater });
+  // Keep the native Quit menu available even when the renderer cannot load.
+  tray.on('right-click', () => {
+    tray.popUpContextMenu(contextMenuManager.buildContextMenu);
+  });
   const proxyManager = new ProxyManager();
   let windowIds: number[] = [];
   const defaultTheme = localStore.get(
@@ -145,9 +151,8 @@ function main() {
   ipcMain.handle('app-quit', (event, config) => {
     app.quit();
   });
-  ipcMain.handle('app-relaunch', (event, config) => {
-    app.relaunch();
-    app.exit();
+  ipcMain.handle('app-relaunch', (event) => {
+    restartApplication({ app, contents: event.sender, development: import.meta.env.DEV });
   });
   ipcMain.handle('set-tray-content', (event, config) => {
     tray.setTitle(config);
@@ -287,17 +292,25 @@ function main() {
   // 剪贴板相关
   ipcMain.handle('clipboard-readText', (event) => clipboard.readText());
   ipcMain.handle('clipboard-writeText', (event, text) => clipboard.writeText(text));
-  ipcMain.handle('clipboard-writeImage', (event, dataUrl) => clipboard.writeImage(nativeImage.createFromDataURL(dataUrl)));
+  ipcMain.handle('clipboard-writeImage', (event, dataUrl) => {
+    const png = nativeImage.createFromDataURL(dataUrl).toPNG();
+    return clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })]);
+  });
   // openai
   ipcMain.handle('openai-chat', async (event, params) => {
     try {
-      const res = await openai?.chat.completions.create(params);
+      if (!openai) throw new Error('请先配置 AI API Key');
+      const res = await openai.chat.completions.create(params);
       return res.choices[0].message.content;
     } catch (err) {
       return `Error: ${err}`;
     }
   });
   ipcMain.handle('openai-update-config', (event, { apiKey, baseURL }) => {
+    if (!apiKey?.trim()) {
+      openai = undefined;
+      return;
+    }
     openai = new OpenAI({ apiKey, baseURL });
   });
   // menubar 相关监听
@@ -313,10 +326,6 @@ function main() {
     windowIds.push(mb.window!.webContents.id);
     // 设置系统色彩偏好
     setNativeTheme(defaultTheme);
-    // 右键菜单
-    tray.on('right-click', () => {
-      mb.tray.popUpContextMenu(contextMenuManager.buildContextMenu);
-    });
     // 监听主题颜色变化
     nativeTheme.on('updated', () => {
       getOtherWindows(windowIds).forEach((win) => {

@@ -1,20 +1,71 @@
-name: Release
+name: Prepare release draft
 
 on:
-  workflow_dispatch:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      channel:
+        description: Release channel (stable or beta)
+        type: string
+        default: stable
+
+permissions:
+  contents: read
 
 jobs:
-  broadcast_release:
-    runs-on: macos-latest
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      channel: ${{ inputs.channel }}
 
+  draft:
+    name: Collect packages into a release draft
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Homebrew Cask Bumper
-        run: |
-          LATEST_VERSION=$(gh release view -R 1zilc/fishing-funds --json name -q '.name')
-          brew update
-          brew bump-cask-pr --version "$LATEST_VERSION" fishing-funds
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update release draft
         env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_GH_TOKEN }}
-          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.HOMEBREW_GH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          assets=(release-assets/*)
+          if [[ ! -f "${assets[0]}" ]]; then
+            echo "No release assets found" >&2
+            exit 1
+          fi
+          if commit=$(gh api "repos/${GH_REPO}/commits/${tag}" --jq '.sha' 2>/dev/null); then
+            if [[ "$commit" != "$RELEASE_COMMIT" ]]; then
+              echo "Tag $tag points to another commit; bump the package version" >&2
+              exit 1
+            fi
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "Release $tag is already published; refusing to overwrite it" >&2
+              exit 1
+            fi
+            gh release edit "$tag" --target "$RELEASE_COMMIT"
+          else
+            flags=(--draft)
+            if [[ "$RELEASE_CHANNEL" == beta ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" --target "$RELEASE_COMMIT" --title "$tag" \
+              --notes "Review the packages and add release notes before publishing." "${flags[@]}"
+          fi
+          gh release upload "$tag" "${assets[@]}" --clobber

@@ -129,7 +129,7 @@ function FundsSortBar() {
             <Menu
               selectedKeys={[String(fundSortModeOptionsMap[fundSortType].key)]}
               onClick={({ key }) => dispatch(setFundSortModeAction({ type: Number(key) as Enums.FundSortType }))}
-              items={fundSortModeOptions}
+              items={fundSortModeOptions.map((option) => ({ ...option, key: String(option.key) }))}
             />
           )}
         >
@@ -248,7 +248,7 @@ function ZindexSortBar() {
             <Menu
               selectedKeys={[String(zindexSortModeOptionsMap[zindexSortType].key)]}
               onClick={({ key }) => dispatch(setZindexSortModeAction({ type: Number(key) as Enums.ZindexSortType }))}
-              items={zindexSortModeOptions}
+              items={zindexSortModeOptions.map((option) => ({ ...option, key: String(option.key) }))}
             />
           )}
         >
@@ -357,7 +357,7 @@ function QuotationSortBar() {
             <Menu
               selectedKeys={[String(quotationSortModeOptionsMap[quotationSortType].key)]}
               onClick={({ key }) => dispatch(setQuotationSortModeAction({ type: Number(key) as Enums.QuotationSortType }))}
-              items={quotationSortModeOptions}
+              items={quotationSortModeOptions.map((option) => ({ ...option, key: String(option.key) }))}
             />
           )}
         >
@@ -461,7 +461,7 @@ function StockSortBar() {
             <Menu
               selectedKeys={[String(stockSortModeOptionsMap[stockSortType].key)]}
               onClick={({ key }) => dispatch(setStockSortModeAction({ type: Number(key) as Enums.StockSortType }))}
-              items={stockSortModeOptions}
+              items={stockSortModeOptions.map((option) => ({ ...option, key: String(option.key) }))}
             />
           )}
         >
@@ -577,7 +577,7 @@ function CoinSortBar() {
             <Menu
               selectedKeys={[String(coinSortModeOptionsMap[coinSortType].key)]}
               onClick={({ key }) => dispatch(setCoinSortModeAction({ type: Number(key) as Enums.CoinSortType }))}
-              items={coinSortModeOptions}
+              items={coinSortModeOptions.map((option) => ({ ...option, key: String(option.key) }))}
             />
           )}
         >

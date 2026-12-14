@@ -5,25 +5,213 @@ import dayjs from 'dayjs';
 import request from '@/utils/request';
 import * as Utils from '@/utils';
 
-// 天天基金
-export async function FromEastmoney(code: string) {
-  try {
-    const { body } = await request(`https://fundgz.1234567.com.cn/js/${code}.js`, {
-      responseType: 'text',
-    });
-    if (body.startsWith('jsonpgz')) {
-      const fund: Fund.ResponseItem = eval(body);
-      if (fund === undefined || fund.gsz === '' || Number.isNaN(Number(fund.gszzl))) {
-        return await GetEtfFundHourFromEastMoney(code);
-      } else {
-        return fund;
-      }
-    } else {
-      return;
-    }
-  } catch (error) {
-    return await GetEtfFundHourFromEastMoney(code);
+/* -------------------------------------------------------------------------- */
+/*                            基金实时估值（新接口）                            */
+/* -------------------------------------------------------------------------- */
+/**
+ * 说明：
+ * 原有 fundgz.1234567.com.cn JSONP 估值接口失效
+ * （请求会返回东方财富的 “页面未找到” HTML），导致基金列表整体为空。
+ *
+ * 现改用天天基金新版批量估值接口，一次请求可获取多只基金的名称/净值/估值：
+ *   主接口：https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast
+ *   备接口：https://fundmobapi.eastmoney.com/FundMNewApi/FundMNFInfo（iOS 通道）
+ *
+ * 无估值的基金（QDII、部分主动型基金）会退化为「仅展示最新净值」，
+ * 等净值更新后由 GetFixFromEastMoney 修补。
+ * 移植自 JokerHuu1/fishing-funds（93c4caf、197b76c），2026-12-14 适配。
+ */
+const FUND_VALUATION_URL = 'https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast';
+const FUND_VALUATION_FIELDS = 'FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE';
+const FUND_VALUATION_BATCH_SIZE = 50;
+
+const FUND_MOBILE_INFO_URL = 'https://fundmobapi.eastmoney.com/FundMNewApi/FundMNFInfo';
+const FUND_MOBILE_BATCH_SIZE = 100;
+const FUND_MOBILE_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 14_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 eastmoney/6.2.8',
+};
+
+// 移动端接口对 deviceid 有格式要求，模块加载时生成一个稳定的 uuid
+const FUND_DEVICE_ID = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+  const random = (Math.random() * 16) | 0;
+  const value = char === 'x' ? random : (random & 0x3) | 0x8;
+  return value.toString(16);
+});
+
+/** 无估值时的占位文案，同时兼容旧缓存中的时间占位 */
+export const NO_ESTIMATE_FLAG = '暂无估值';
+
+/** 将接口返回的数字字段统一为 4 位/2 位小数字符串 */
+function ToFixedString(value: unknown, digits = 4) {
+  if ((typeof value !== 'number' && typeof value !== 'string') || String(value).trim() === '') {
+    return undefined;
   }
+  const num = Number(value);
+  return Number.isFinite(num) ? num.toFixed(digits) : undefined;
+}
+
+/** 把天天基金估值接口的原始条目转换为页面使用的结构 */
+function ParseFundValuation(item: Record<string, any>): Fund.ResponseItem | undefined {
+  const fundcode = item?.FCODE || item?.Fcode;
+  if (!fundcode || !ToFixedString(item.NAV ?? item.DWJZ) || Number(item.NAV ?? item.DWJZ) <= 0) {
+    return undefined;
+  }
+  const gsz = ToFixedString(item.GSZ);
+  const gszzl = ToFixedString(item.GSZZL, 2);
+  const gztime = typeof item.GZTIME === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(item.GZTIME)
+    ? item.GZTIME.slice(0, 16)
+    : undefined;
+  const hasEstimate = !!gsz && Number(gsz) > 0 && gszzl !== undefined && !!gztime;
+  return {
+    hasEstimate,
+    fundcode: String(fundcode),
+    name: item.SHORTNAME ? String(item.SHORTNAME) : String(fundcode),
+    jzrq: item.PDATE ? String(item.PDATE) : undefined,
+    dwjz: ToFixedString(item.NAV ?? item.DWJZ),
+    gsz,
+    gszzl,
+    gztime,
+  };
+}
+
+/** 主接口：批量估值（单次最多 50 只） */
+async function RequestFundValuationLast(codes: string[]) {
+  const result: Record<string, Fund.ResponseItem> = {};
+  const { body } = await request<any>(FUND_VALUATION_URL, {
+    searchParams: {
+      FCODES: codes.join(','),
+      FIELDS: FUND_VALUATION_FIELDS,
+    },
+    responseType: 'json',
+  });
+  const list: Record<string, any>[] = Array.isArray(body?.data) ? body.data : [];
+  list.forEach((item) => {
+    const fund = ParseFundValuation(item);
+    if (fund?.fundcode) {
+      result[fund.fundcode] = fund;
+    }
+  });
+  return result;
+}
+
+/** 备接口：天天基金移动端（主接口不可用或缺少个别基金时兜底） */
+async function RequestFundInfoFromMobile(codes: string[]) {
+  const result: Record<string, Fund.ResponseItem> = {};
+  const { body } = await request<any>(FUND_MOBILE_INFO_URL, {
+    searchParams: {
+      Fcodes: codes.join(','),
+      pageIndex: 1,
+      pageSize: 200,
+      Sort: '',
+      SortColumn: '',
+      IsShowSE: 'false',
+      P: 'F',
+      deviceid: FUND_DEVICE_ID,
+      plat: 'Iphone',
+      product: 'EFund',
+      version: '6.2.8',
+    },
+    headers: FUND_MOBILE_HEADERS,
+    responseType: 'json',
+  });
+  const list: Record<string, any>[] = Array.isArray(body?.Datas) ? body.Datas : [];
+  list.forEach((item) => {
+    const fund = ParseFundValuation(item);
+    if (fund?.fundcode) {
+      result[fund.fundcode] = fund;
+    }
+  });
+  return result;
+}
+
+function SplitCodes(codes: string[], size: number) {
+  const chunks: string[][] = [];
+  for (let index = 0; index < codes.length; index += size) {
+    chunks.push(codes.slice(index, index + size));
+  }
+  return chunks;
+}
+
+/**
+ * 批量获取基金估值/净值
+ * @returns code -> 估值信息，未查询到的代码不会出现在结果中
+ */
+export async function GetFundValuationsFromEastMoney(codes: string[]) {
+  const uniqueCodes = Array.from(
+    new Set(
+      (codes || [])
+        .map((code) => String(code || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const valuations: Record<string, Fund.ResponseItem> = {};
+  if (!uniqueCodes.length) {
+    return valuations;
+  }
+
+  try {
+    const results = await Promise.allSettled(SplitCodes(uniqueCodes, FUND_VALUATION_BATCH_SIZE).map(RequestFundValuationLast));
+    results.forEach((result) => {
+      if (result.status === 'fulfilled') {
+        Object.assign(valuations, result.value);
+      }
+    });
+  } catch (error) {}
+
+  // 主接口漏掉的代码用移动端接口补齐（也用于主接口整体异常时兜底）
+  const missCodes = uniqueCodes.filter((code) => !valuations[code]);
+  if (missCodes.length) {
+    try {
+      const results = await Promise.allSettled(SplitCodes(missCodes, FUND_MOBILE_BATCH_SIZE).map(RequestFundInfoFromMobile));
+      results.forEach((result) => {
+        if (result.status === 'fulfilled') {
+          Object.assign(valuations, result.value);
+        }
+      });
+    } catch (error) {}
+  }
+
+  return valuations;
+}
+
+/** 无估值兜底：展示最新净值，涨跌幅留空，避免基金行整体消失 */
+function BuildNoEstimateFund(fund: Fund.ResponseItem) {
+  return {
+    ...fund,
+    gsz: fund.dwjz,
+    gszzl: '',
+    hasEstimate: false,
+    gztime: `${new Date().getFullYear()}-${NO_ESTIMATE_FLAG}`,
+  } as Fund.ResponseItem;
+}
+
+/**
+ * 批量获取基金行情（估值 + 最新净值兜底），保持传入代码的顺序
+ */
+export async function GetFundResponsesFromEastMoney(codes: string[]) {
+  const uniqueCodes = Array.from(
+    new Set(
+      (codes || [])
+        .map((code) => String(code || '').trim())
+        .filter(Boolean)
+    )
+  );
+  const valuations = await GetFundValuationsFromEastMoney(uniqueCodes);
+
+  return uniqueCodes.map((code) => {
+    const fund = valuations[code];
+    if (!fund) {
+      return undefined;
+    }
+    return fund.hasEstimate ? fund : BuildNoEstimateFund(fund);
+  });
+}
+
+// 天天基金（单只基金，供新增/搜索等场景使用）
+export async function FromEastmoney(code: string) {
+  const [fund] = await GetFundResponsesFromEastMoney([code]);
+  return fund;
 }
 
 // 腾讯证券
@@ -419,13 +607,40 @@ export async function GetInverstStyleFromEastmoney(code: string) {
   }
 }
 
+/** 基金持仓（股票/债券）统一从移动端接口获取，网页版持仓表格已下线 */
+async function GetFundPositionsFromEastMoney(code: string) {
+  const { body } = await request<any>('https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition', {
+    searchParams: {
+      FCODE: code,
+      deviceid: FUND_DEVICE_ID,
+      plat: 'Iphone',
+      product: 'EFund',
+      version: '6.2.8',
+    },
+    headers: FUND_MOBILE_HEADERS,
+    responseType: 'json',
+  });
+  const datas = body?.Datas || {};
+  return {
+    stocks: Array.isArray(datas.fundStocks) ? datas.fundStocks : [],
+    bonds: Array.isArray(datas.fundboods) ? datas.fundboods : [],
+    quarter: body?.Expansion || '',
+  };
+}
+
 // 从天天基金获取股票持仓
 export async function GetStockWareHouseFromEastmoney(code: string, stockCodes: string[]) {
   try {
-    const { body: html } = await request(`https://fund.eastmoney.com/${code}.html`, { responseType: 'text' });
-    const $ = cheerio.load(html);
-    const secids = (stockCodes || []).join(',') || '';
-    const tors = $('#quotationItem_DataTable').find('#position_shares').find('tr > td:nth-child(2)').text().split('%');
+    const { stocks } = await GetFundPositionsFromEastMoney(code);
+    const positions = stocks.filter((item: any) => item.GPDM);
+    // 优先使用持仓接口返回的股票代码，接口无数据时退回基金详情里的持仓代码
+    const secids = positions.length
+      ? positions.map((item: any) => `${item.NEWTEXCH ?? item.TEXCH ?? 0}.${item.GPDM}`).join(',')
+      : (stockCodes || []).join(',');
+    if (!secids) {
+      return [];
+    }
+    const warehouseMap = new Map<string, string>(positions.map((item: any) => [String(item.GPDM), String(item.JZBL ?? '')]));
 
     const {
       body: { data },
@@ -437,26 +652,16 @@ export async function GetStockWareHouseFromEastmoney(code: string, stockCodes: s
       },
       responseType: 'json',
     });
-    const {
-      diff,
-    }: {
-      diff: {
-        f2: string; // 最新价
-        f3: number; // 涨跌幅
-        f14: string; // 名称
-        f13: string; // market
-        f12: string; // 股票代码
-      }[];
-    } = data;
+    const diff: any[] = data?.diff || [];
 
-    const result: Fund.WareHouse[] = diff.map((item, index) => {
+    const result: Fund.WareHouse[] = diff.map((item) => {
       return {
         zxz: item.f2,
         name: item.f14,
         market: item.f13,
         code: item.f12,
         zdf: item.f3,
-        ccb: tors[index], // 持仓比
+        ccb: warehouseMap.get(String(item.f12)) ?? '',
       };
     });
     return result;
@@ -468,10 +673,10 @@ export async function GetStockWareHouseFromEastmoney(code: string, stockCodes: s
 // 从天天基金获取债券持仓
 export async function GetSecuritiesWareHouseFromEastmoney(code: string, securitiesCodes: string) {
   try {
-    const { body: html } = await request(`https://fund.eastmoney.com/${code}.html`, { responseType: 'text' });
-    const $ = cheerio.load(html);
+    const { bonds } = await GetFundPositionsFromEastMoney(code);
+    const warehouseMap = new Map<string, string>(bonds.map((item: any) => [String(item.ZQDM), String(item.ZJZBL ?? '')]));
     const secids = securitiesCodes || '';
-    const tors = $('#quotationItem_DataTable').find('#position_bonds').find('tr > td:nth-child(2)').text().split('%');
+    if (!secids) return [];
 
     const {
       body: { data },
@@ -501,7 +706,7 @@ export async function GetSecuritiesWareHouseFromEastmoney(code: string, securiti
         market: item.f13,
         code: item.f12,
         zdf: item.f3,
-        ccb: tors[index], // 持仓比
+        ccb: warehouseMap.get(String(item.f12)) ?? '', // 持仓比
       };
     });
     return result;
@@ -1151,10 +1356,11 @@ export async function GetIndustryRateFromEaseMoney(code: string) {
       searchParams: {
         product: 'EFund',
         FCODE: code,
-        deviceid: 1,
-        version: '6.2.7',
-        plat: 'Android',
+        deviceid: FUND_DEVICE_ID,
+        version: '6.2.8',
+        plat: 'Iphone',
       },
+      headers: FUND_MOBILE_HEADERS,
       responseType: 'json',
     });
     return {
@@ -1230,7 +1436,7 @@ export async function GetTodayListFromEastmoney(type: number) {
         _: Date.now(),
       },
       headers: {
-        Referer: 'ttp://fund.eastmoney.com/',
+        Referer: 'https://fund.eastmoney.com/',
       },
       responseType: 'json',
     });

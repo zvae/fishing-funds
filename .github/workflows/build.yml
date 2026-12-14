@@ -1,0 +1,128 @@
+name: Build packages
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        description: Release channel (stable or beta)
+        type: string
+        default: stable
+    outputs:
+      version:
+        description: Version embedded in the packages
+        value: ${{ jobs.package.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+          - os: windows-latest
+            target: win
+          - os: ubuntu-latest
+            target: linux
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      USE_HARD_LINKS: 'false'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Configure build caches
+        run: |
+          echo "ELECTRON_CACHE=${RUNNER_TEMP}/electron" >> "$GITHUB_ENV"
+          echo "electron_config_cache=${RUNNER_TEMP}/electron" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=${RUNNER_TEMP}/electron-builder" >> "$GITHUB_ENV"
+
+      - name: Cache Electron tools
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/electron
+            ${{ runner.temp }}/electron-builder
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check TypeScript
+        run: pnpm typecheck
+
+      - name: Run regression tests
+        run: pnpm test
+
+      - name: Set package version
+        id: version
+        env:
+          RELEASE_CHANNEL: ${{ inputs.channel }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const channel = process.env.RELEASE_CHANNEL;
+          if (!['stable', 'beta'].includes(channel)) throw new Error('Invalid release channel');
+          const file = 'release/app/package.json';
+          const app = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (channel === 'beta') {
+            app.version = `${app.version.split('-')[0]}-beta.${process.env.GITHUB_RUN_NUMBER}`;
+            fs.writeFileSync(file, `${JSON.stringify(app, null, 2)}\n`);
+          } else if (app.version.includes('-')) {
+            throw new Error('Stable builds require a stable version in release/app/package.json');
+          }
+          const root = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          root.version = app.version;
+          fs.writeFileSync('package.json', `${JSON.stringify(root, null, 2)}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${app.version}\n`);
+          NODE
+
+      - name: Build application
+        run: pnpm build
+
+      - name: Package x64 and arm64
+        run: pnpm exec electron-builder --${{ matrix.target }} --x64 --arm64 --publish never
+
+      - name: Upload packages and update metadata
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ runner.os }}-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          path: |
+            release/build/*.dmg
+            release/build/*.zip
+            release/build/*.exe
+            release/build/*.AppImage
+            release/build/*.blockmap
+            release/build/latest*.yml
+            release/build/beta*.yml

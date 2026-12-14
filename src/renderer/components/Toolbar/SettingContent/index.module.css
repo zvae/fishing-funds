@@ -196,3 +196,9 @@
     }
   }
 }
+
+.sourceHint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--secondary-main-text-color);
+}

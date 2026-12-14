@@ -9,7 +9,7 @@ export async function GetLog() {
         tag_name: string;
         body: string;
       }[]
-    >(`https://api.github.com/repos/1zilc/fishing-funds/releases`, {
+    >(`https://api.github.com/repos/zvae/fishing-funds/releases`, {
       responseType: 'json',
     });
     return data.map((item) => {

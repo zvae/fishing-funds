@@ -13,6 +13,7 @@ declare namespace Fund {
   }
 
   export interface ResponseItem {
+    hasEstimate?: boolean; // false 表示仅有最新净值，无盘中估值
     name?: string; // 名称 '诺安混合'
     fundcode?: string; // 代码 '320007'
     gztime?: string; // 估值时间 '2021-01-01 15:00'

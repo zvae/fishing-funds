@@ -1,5 +1,6 @@
 import path from 'path';
-import react from '@vitejs/plugin-react';
+import react, { reactCompilerPreset } from '@vitejs/plugin-react';
+import babel from '@rolldown/plugin-babel';
 import reactSWC from '@vitejs/plugin-react-swc';
 import { defineConfig } from 'electron-vite';
 
@@ -17,7 +18,7 @@ export default defineConfig(({ command }) => {
       build: {
         outDir: 'release/app/dist/main',
         minify: prod,
-        rollupOptions: {
+        rolldownOptions: {
           output: {
             format: 'es',
           },
@@ -29,7 +30,7 @@ export default defineConfig(({ command }) => {
       build: {
         outDir: 'release/app/dist/preload',
         minify: prod,
-        rollupOptions: {
+        rolldownOptions: {
           output: {
             format: 'cjs',
           },
@@ -45,13 +46,10 @@ export default defineConfig(({ command }) => {
         minify: prod,
         cssCodeSplit: false,
         assetsInlineLimit: 1024 * 20,
-        rollupOptions: {
+        rolldownOptions: {
           output: {
-            manualChunks(id) {
-              if (id.includes('node_modules')) {
-                return 'vendor';
-              }
-              return null;
+            codeSplitting: {
+              groups: [{ name: 'vendor', test: /node_modules/ }],
             },
           },
         },
@@ -70,15 +68,7 @@ export default defineConfig(({ command }) => {
           },
         },
       },
-      plugins: [
-        prod
-          ? react({
-              babel: {
-                plugins: ['babel-plugin-react-compiler'],
-              },
-            })
-          : reactSWC(),
-      ],
+      plugins: prod ? [react(), babel({ presets: [reactCompilerPreset()] })] : [reactSWC()],
       resolve: { alias },
     },
   };

@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useState, useEffect, useRef, useEffectEvent } f
 import { useLocation } from 'react-router-dom';
 import queryString from 'query-string';
 import { useRequest } from 'ahooks';
-import { useInterval, useBoolean, useThrottleFn, useSize, useEventListener } from 'ahooks';
+import { useInterval, useBoolean, useThrottleFn, useLockFn, useSize, useEventListener } from 'ahooks';
 import { useDispatch, useSelector, TypedUseSelectorHook } from 'react-redux';
 import dayjs from 'dayjs';
 import * as echarts from 'echarts/core';
@@ -71,9 +71,9 @@ export function useFixTimeToDo(todo: () => void, delay: number, config?: { immed
   );
 }
 
-export function useScrollToTop(config: {
+export function useScrollToTop<T = void>(config: {
   before?: () => void | Promise<void>;
-  after?: () => void | Promise<void>;
+  after?: () => T | Promise<T>;
   option?: {
     behavior?: ScrollBehavior;
     left?: number;
@@ -91,7 +91,7 @@ export function useScrollToTop(config: {
       ...option,
     });
     if (after) {
-      await after();
+      return after();
     }
   };
 }
@@ -265,9 +265,7 @@ export function useFreshFunds() {
     autoFilter: true,
     autoFix: true,
   });
-  const { run: runLoadFunds } = useThrottleFn(loadFunds, {
-    wait: CONST.DEFAULT.FRESH_BUTTON_THROTTLE_DELAY,
-  });
+  const runLoadFunds = useLockFn(async () => loadFunds());
   const freshFunds = useScrollToTop({ after: runLoadFunds });
   return freshFunds;
 }
@@ -287,6 +285,10 @@ export function useLoadFunds(config?: {
     try {
       dispatch(setFundsLoadingAction(!!config?.enableLoading));
       const responseFunds = await Helpers.Fund.GetFunds(fundConfig, fundApiTypeSetting);
+      // 请求全部失败时保留缓存及其原来的刷新时间。
+      if (fundConfig.length && !responseFunds.length) {
+        return { total: fundConfig.length, loaded: 0, valued: 0 };
+      }
       dispatch(sortFundsCachedAction({ responseFunds, walletCode: currentWalletCode }));
 
       if (!!config?.autoFix) {
@@ -295,6 +297,11 @@ export function useLoadFunds(config?: {
           loadFixFunds();
         }
       }
+      return {
+        total: new Set(fundConfig.map(({ code }) => code)).size,
+        loaded: responseFunds.length,
+        valued: responseFunds.filter((fund) => fund.hasEstimate).length,
+      };
     } finally {
       dispatch(setFundsLoadingAction(false));
     }

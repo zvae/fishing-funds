@@ -29,7 +29,7 @@ const Log: React.FC<LogProps> = () => {
   });
 
   function onDetail() {
-    shell.openExternal('https://github.com/1zilc/fishing-funds/releases');
+    shell.openExternal('https://github.com/zvae/fishing-funds/releases');
   }
 
   return (

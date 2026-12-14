@@ -1,0 +1,14 @@
+packages:
+  - '.'
+
+resolutionMode: highest
+
+# Changing application version metadata must not reinstall dependencies on run.
+verifyDepsBeforeRun: false
+
+allowBuilds:
+  '@swc/core': true
+  electron: true
+  esbuild: true
+  electron-winstaller: false
+  phantomjs-prebuilt: false

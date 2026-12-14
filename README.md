@@ -33,6 +33,10 @@
 
 ## 下载使用
 
+当前分支使用 Electron 45，macOS 需要 13 或更新版本。
+
+本分支的安装包见 [zvae/fishing-funds Releases](https://github.com/zvae/fishing-funds/releases)。构建、测试和发布流程见[工作流说明](docs/workflows.md)。下方官网、Homebrew 和 WinGet 链接属于上游发行渠道。
+
 > 注意 ⚠️：由于 macOS 不允许打开未签名的程序，如果出现软件无法打开请进行以下操作 或[参考这里](https://github.com/1zilc/fishing-funds/issues/149)
 
 ```bash

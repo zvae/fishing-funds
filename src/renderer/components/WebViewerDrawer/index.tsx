@@ -131,14 +131,14 @@ export const WebViewer: React.FC<WebViewerProps> = (props) => {
   useEventListener(
     'page-title-updated',
     (res) => {
-      setCurrentTitle(res.title);
+      setCurrentTitle((res as Electron.PageTitleUpdatedEvent).title);
     },
     { target: viewRef }
   );
   useEventListener(
     'did-navigate-in-page',
     (res) => {
-      setCurrentUrl(res.url);
+      setCurrentUrl((res as Electron.DidNavigateInPageEvent).url);
     },
     { target: viewRef }
   );
@@ -158,7 +158,7 @@ export const WebViewer: React.FC<WebViewerProps> = (props) => {
   useEventListener(
     'page-favicon-updated',
     (e) => {
-      setFavicons(e.favicons);
+      setFavicons((e as Electron.PageFaviconUpdatedEvent).favicons);
     },
     { target: viewRef }
   );

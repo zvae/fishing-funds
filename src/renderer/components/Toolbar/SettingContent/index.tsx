@@ -47,17 +47,17 @@ export const APIOptions = [
   {
     name: '支付宝-蚂蚁基金',
     code: Enums.FundApiType.Ant,
-    recommond: '★★★★☆',
+    recommond: '兼容接口，可能不可用',
   },
   {
     name: '同花顺-爱基金',
     code: Enums.FundApiType.Fund10jqka,
-    recommond: '★★★★☆',
+    recommond: '兼容接口，可能不可用',
   },
   {
     name: '腾讯证券',
     code: Enums.FundApiType.Tencent,
-    recommond: '★★★★☆',
+    recommond: '兼容接口，可能不可用',
   },
 ];
 
@@ -255,7 +255,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
             },
             'card-body'
           )}
-          onClick={() => isUpdateAvaliable && onNavigate('https://ff.1zilc.top/#download')}
+          onClick={() => isUpdateAvaliable && onNavigate('https://github.com/zvae/fishing-funds/releases')}
         >
           <Logo />
           <Badge count={isUpdateAvaliable ? `v${updateInfo.version} 可更新` : 0} style={{ fontSize: 8 }} size="small">
@@ -274,7 +274,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
               label: '基础设置',
               children: (
                 <div className={styles.content}>
-                  {/* <StandCard
+                  <StandCard
                     icon={<RiLineChartLine />}
                     title="数据来源"
                     extra={
@@ -291,8 +291,11 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
                           </Radio>
                         ))}
                       </Radio.Group>
+                      <div className={styles.sourceHint}>
+                        推荐使用天天基金新版接口。其他数据源不可用时，自动回退到天天基金。
+                      </div>
                     </div>
-                  </StandCard> */}
+                  </StandCard>
                   <StandCard
                     icon={<RiTShirtLine />}
                     title="外观设置"

@@ -443,6 +443,7 @@ export function useMappingLocalToSystemSetting() {
   const { hashId } = useToken();
   const {
     systemThemeSetting,
+    fundApiTypeSetting,
     autoStartSetting,
     alwaysOnTopSetting,
     lowKeySetting,
@@ -456,6 +457,11 @@ export function useMappingLocalToSystemSetting() {
     openaiApiKeySetting,
   } = useAppSelector((state) => state.setting.systemSetting);
   const { hotkeySetting: translateHotkey } = useAppSelector((state) => state.translate.translateSetting);
+
+  const loadFunds = useLoadFunds({ enableLoading: true, autoFix: true });
+  useAfterMountedEffect(() => {
+    loadFunds();
+  }, [fundApiTypeSetting]);
 
   useIpcRendererListener('nativeTheme-updated', (e, data) => {
     dispatch(syncDarkMode(!!data?.darkMode));

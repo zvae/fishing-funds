@@ -1,4 +1,5 @@
 import NP from 'number-precision';
+import dayjs from 'dayjs';
 import { defaultWallet } from '@/store/features/wallet';
 import * as Services from '@lib/enh/services';
 import * as Enums from '@/utils/enums';
@@ -18,7 +19,10 @@ export function GetFundConfigMaps(codes: string[], walletsConfig: Wallet.Setting
 
 export async function GetFixFunds(funds: (Fund.ResponseItem & Fund.FixData)[]) {
   const collectors = funds
-    .filter(({ fixDate, gztime }) => !fixDate || fixDate !== gztime?.slice(5, 10))
+    .filter(({ fixDate, gztime, hasEstimate }) => {
+      const valueDate = hasEstimate === false ? dayjs().format('MM-DD') : gztime?.slice(5, 10);
+      return !fixDate || fixDate !== valueDate;
+    })
     .map(
       ({ fundcode }) =>
         () =>
@@ -28,45 +32,73 @@ export async function GetFixFunds(funds: (Fund.ResponseItem & Fund.FixData)[]) {
   return list.filter(Utils.NotEmpty);
 }
 
-export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: Enums.FundApiType) {
-  const collectors = config.map(
-    ({ code }) =>
-      () =>
-        GetFund(code, fundApiTypeSetting)
-  );
-  const load = () => {
-    // switch (fundApiTypeSetting) {
-    //   case Enums.FundApiType.Tencent:
-    //     return Adapters.ChokeGroupAdapter(collectors, 3, 500);
-    //   case Enums.FundApiType.Ant:
-    //     return Adapters.ChokeGroupAdapter(collectors, 3, 800);
-    //   case Enums.FundApiType.Fund10jqka:
-    //     return Adapters.ChokeGroupAdapter(collectors, 3, 800);
-    //   case Enums.FundApiType.Eastmoney:
-    //   default:
-    //     return Adapters.ChokeGroupAdapter(collectors, 3, 800);
-    // }
-    return Adapters.ChokeGroupAdapter(collectors, 3, 500);
+function NormalizeFund(fund: Fund.ResponseItem | undefined, code: string): Fund.ResponseItem | undefined {
+  if (!fund || fund.fundcode !== code || !Number.isFinite(Number(fund.dwjz)) || Number(fund.dwjz) <= 0) {
+    return;
+  }
+  const hasEstimate =
+    fund.hasEstimate !== false &&
+    Number(fund.gsz) > 0 && Number.isFinite(Number(fund.gsz)) &&
+    fund.gszzl != null && fund.gszzl.trim() !== '' && Number.isFinite(Number(fund.gszzl)) &&
+    !!fund.gztime && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(fund.gztime);
+  return {
+    ...fund,
+    name: fund.name || code,
+    hasEstimate,
+    gsz: hasEstimate ? fund.gsz : fund.dwjz,
+    gszzl: hasEstimate ? fund.gszzl : '',
+    gztime: hasEstimate ? fund.gztime : `${dayjs().year()}-${Services.Fund.NO_ESTIMATE_FLAG}`,
   };
-  const list = await load();
+}
 
-  return list.filter(Utils.NotEmpty);
+async function GetSelectedFund(code: string, apiType: Enums.FundApiType) {
+  try {
+    let fund: Fund.ResponseItem | undefined;
+    switch (apiType) {
+      case Enums.FundApiType.Tencent:
+        fund = await Services.Fund.FromTencent(code);
+        break;
+      case Enums.FundApiType.Ant:
+        fund = await Services.Fund.FromFund123(code);
+        break;
+      case Enums.FundApiType.Fund10jqka:
+        fund = await Services.Fund.FromFund10jqka(code);
+        break;
+      default:
+        fund = await Services.Fund.FromEastmoney(code);
+    }
+    return NormalizeFund(fund, code);
+  } catch {
+    return;
+  }
+}
+
+export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: Enums.FundApiType) {
+  const codes = [...new Set(config.map(({ code }) => code).filter(Boolean))];
+  if (!codes.length) return [];
+  const legacyApi = [Enums.FundApiType.Tencent, Enums.FundApiType.Ant, Enums.FundApiType.Fund10jqka].includes(fundApiTypeSetting);
+  const funds = legacyApi
+    ? await Adapters.ChokeGroupAdapter(codes.map((code) => () => GetSelectedFund(code, fundApiTypeSetting)), 3, 500)
+    : [];
+  const fundMap = new Map(funds.filter(Utils.NotEmpty).map((fund) => [fund.fundcode!, fund]));
+  // 只为失败的代码批量兜底；天天基金仍按 50 只拆分请求。
+  const missing = codes.filter((code) => !fundMap.has(code));
+  if (missing.length) {
+    const fallback = await Services.Fund.GetFundResponsesFromEastMoney(missing);
+    fallback.forEach((fund, index) => {
+      const normalized = NormalizeFund(fund, missing[index]);
+      if (normalized) fundMap.set(normalized.fundcode!, normalized);
+    });
+  }
+  return codes.map((code) => fundMap.get(code)).filter(Utils.NotEmpty);
 }
 
 export async function GetFund(code: string, fundApiTypeSetting: Enums.FundApiType) {
-  // switch (fundApiTypeSetting) {
-  //   case Enums.FundApiType.Tencent:
-  //     return Services.Fund.FromTencent(code);
-  //   case Enums.FundApiType.Ant:
-  //     return Services.Fund.FromFund123(code);
-  //   case Enums.FundApiType.Fund10jqka:
-  //     return Services.Fund.FromFund10jqka(code);
-  //   case Enums.FundApiType.Eastmoney:
-  //   default:
-  //     // 默认请求天天基金
-  //     return Services.Fund.FromEastmoney(code);
-  // }
-  return Services.Fund.FromEastmoney(code);
+  const fund = await GetSelectedFund(code, fundApiTypeSetting);
+  if (fund) return fund;
+  if (fundApiTypeSetting !== Enums.FundApiType.Eastmoney) {
+    return GetSelectedFund(code, Enums.FundApiType.Eastmoney);
+  }
 }
 
 export function CalcFund(fund: Fund.ResponseItem & Fund.FixData, codeMap: Fund.CodeMap) {
@@ -75,12 +107,22 @@ export function CalcFund(fund: Fund.ResponseItem & Fund.FixData, codeMap: Fund.C
   const cbj = config?.cbj;
   const memo = config?.memo;
 
-  const gzrq = fund.gztime?.slice(5, 10);
+  // 无估值基金只允许使用今日公布的净值，旧净值不能作为今日收益。
+  const isNoEstimate =
+    fund.hasEstimate === false || !fund.gsz || !fund.gztime || fund.gztime.includes(Services.Fund.NO_ESTIMATE_FLAG);
+  const gzrq = isNoEstimate ? dayjs().format('MM-DD') : fund.gztime?.slice(5, 10);
   const jzrq = fund.jzrq?.slice(5);
-  const isFix = fund.fixDate && fund.fixDate === gzrq;
-  const gsz = isFix ? fund.fixDwjz! : fund.gsz!;
+  const isFix = !!fund.fixDate && fund.fixDate === gzrq && Number(fund.fixDwjz) > 0;
+  // 主动型基金不提供盘中估值，此时收益为「未知」而非 0，界面需显示 -- 而不是 0.00
+  const hasEstimate = !!isFix || !isNoEstimate;
+  const gsz = (isFix ? fund.fixDwjz! : fund.gsz || fund.dwjz)!;
   const dwjz = isFix ? fund.fixDwjz! : fund.dwjz!;
-  const bjz = NP.minus(gsz!, fund.dwjz!) || 0;
+  // 最新净值本身已是今日净值时，按官方涨幅还原上一净值，避免收益归零。
+  const previousNav =
+    isNoEstimate && isFix && jzrq === fund.fixDate
+      ? NP.divide(fund.fixDwjz!, NP.plus(1, NP.divide(fund.fixZzl || 0, 100)))
+      : fund.dwjz!;
+  const bjz = hasEstimate ? NP.minus(gsz, previousNav) || 0 : 0;
   const jrsygz = NP.times(cyfe, bjz);
   const gszz = NP.times(gsz!, cyfe);
   const cyje = NP.times(fund.dwjz!, cyfe);
@@ -88,7 +130,7 @@ export function CalcFund(fund: Fund.ResponseItem & Fund.FixData, codeMap: Fund.C
   const cysyl = cbj && NP.divide(NP.minus(dwjz, cbj), cbj, 0.01);
   const cysy = cbj && NP.times(NP.minus(dwjz, cbj), cyfe);
   const gszzl = isFix ? fund.fixZzl : fund.gszzl; // 估算收益率
-  const gscysyl = cbj && cbj > 0 ? (isFix ? cysyl?.toFixed(2) : (Number(cysyl) + Number(gszzl)).toFixed(2)) : '';
+  const gscysyl = hasEstimate && cbj && cbj > 0 ? (isFix ? cysyl?.toFixed(2) : (Number(cysyl) + Number(gszzl)).toFixed(2)) : '';
   // cyfe: number; // 持有份额
   // bjz: number; // 比较值
   // jrsygz: number; // 今日收益估值
@@ -111,22 +153,30 @@ export function CalcFund(fund: Fund.ResponseItem & Fund.FixData, codeMap: Fund.C
     dwjz, // 单位净值（上一次）
     gszzl, // 估算收益率
     gscysyl, // 估算持有收益率
+    hasEstimate, // 是否有可用的盘中估值（主动型基金/未更新净值为 false）
     jzrq: isFix ? fund.fixDate : jzrq, // 净值日期
   };
 }
 
 export function CalcFunds(funds: Fund.ResponseItem[] = [], codeMap: Fund.CodeMap) {
-  const [zje, gszje, sygz, cysy, cbje] = funds.reduce(
-    ([a, b, c, d, e], fund) => {
+  const [zje, gszje, sygz, cysy, cbje, noEstimateCount] = funds.reduce(
+    ([a, b, c, d, e, f], fund) => {
       const calcFundResult = CalcFund(fund, codeMap);
-      const { bjz, gsz, cysy, cbje } = calcFundResult; // 比较值（估算值 - 持有净值）
+      const { bjz, gsz, cysy, cbje, hasEstimate } = calcFundResult; // 比较值（估算值 - 持有净值）
       const cyfe = codeMap[fund.fundcode!]?.cyfe || 0; // 持有份额
       const jrsygz = NP.times(cyfe, bjz); // 今日收益估值（持有份额 * 比较值）
       const gszz = NP.times(gsz, cyfe); // 估算总值 (持有份额 * 估算值)
       const dwje = NP.times(fund.dwjz!, cyfe); // 当前金额 (持有份额 * 当前净值)
-      return [a + dwje, b + gszz, c + jrsygz, d + (cysy || 0), e + (cbje || 0)];
+      return [
+        a + dwje,
+        b + gszz,
+        c + jrsygz,
+        d + (cysy || 0),
+        e + (cbje || 0),
+        f + (hasEstimate ? 0 : 1),
+      ];
     },
-    [0, 0, 0, 0, 0]
+    [0, 0, 0, 0, 0, 0]
   );
   const gssyl = zje ? NP.times(NP.divide(sygz, zje), 100) : 0;
   const cysyl = cbje ? NP.times(NP.divide(cysy, cbje), 100) : 0;
@@ -136,7 +186,8 @@ export function CalcFunds(funds: Fund.ResponseItem[] = [], codeMap: Fund.CodeMap
   // gssyl: number; // 估算总收益率
   // cysy:number; // 持有收益
   // cysyl:number; // 持有收益率
-  return { zje, gszje, sygz, gssyl, cysy, cysyl };
+  // noEstimateCount: number; // 无盘中估值的基金数
+  return { zje, gszje, sygz, gssyl, cysy, cysyl, noEstimateCount };
 }
 
 export function CalcWalletsFund(fund: Fund.ResponseItem & Fund.FixData, codeMaps: Fund.CodeMap[]) {
