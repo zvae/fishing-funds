@@ -158,9 +158,18 @@ const ToolBar: React.FC<ToolBarProps> = () => {
         case Enums.TabKeyType.Quotation:
           await freshQuotations();
           break;
-        case Enums.TabKeyType.Stock:
-          await freshStocks();
+        case Enums.TabKeyType.Stock: {
+          const stat = await freshStocks();
+          if (!stat) return;
+          if (stat.total && !stat.loaded) {
+            message.error('股票更新失败，已保留原有数据，请查看终端或日志中的 [http] 错误');
+          } else if (stat.loaded < stat.total) {
+            message.warning(`股票已更新 ${stat.loaded}/${stat.total} 只，其余保留原有数据`);
+          } else {
+            message.success(`股票已更新 ${dayjs().format('HH:mm:ss')} · ${stat.loaded} 只获取成功`);
+          }
           break;
+        }
         case Enums.TabKeyType.Coin:
           await freshCoins();
           break;

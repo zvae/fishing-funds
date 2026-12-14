@@ -477,7 +477,7 @@ export function useFreshStocks() {
     enableLoading: true,
     autoFilter: true,
   });
-  const { run: runLoadStocks } = useThrottleFn(loadStocks, { wait: CONST.DEFAULT.FRESH_BUTTON_THROTTLE_DELAY });
+  const runLoadStocks = useLockFn(async () => loadStocks());
   const freshStocks = useScrollToTop({ after: runLoadStocks });
   return freshStocks;
 }
@@ -494,7 +494,10 @@ export function useLoadStocks(config?: {
     try {
       dispatch(setStocksLoadingAction(!!config?.enableLoading));
       const responseStocks = await Helpers.Stock.GetStocks(stockConfig);
+      const total = new Set(stockConfig.map(({ secid }) => secid)).size;
+      if (total && !responseStocks.length) return { total, loaded: 0 };
       dispatch(sortStocksCachedAction({ responseStocks, walletCode: currentWalletCode }));
+      return { total, loaded: responseStocks.length };
     } finally {
       dispatch(setStocksLoadingAction(false));
     }

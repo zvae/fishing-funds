@@ -5,6 +5,9 @@ declare global {
   interface Window {
     contextModules: {
       request: HttpClient['request'];
+      diagnostics: {
+        dataSource: (trace: import('@lib/dataSourceTrace').DataSourceTrace) => Promise<void>;
+      };
       process: {
         production: boolean;
         platform: NodeJS.Platform;

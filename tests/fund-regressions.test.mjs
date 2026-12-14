@@ -27,13 +27,14 @@ function service(request) {
   return loadTs('src/lib/enh/services/fund.ts', { '@/utils/request': request, '@/utils': {} });
 }
 
-function helpers(api = {}) {
+function helpers(api = {}, traces = []) {
   return loadTs('src/renderer/helpers/fund.ts', {
     '@/store/features/wallet': { defaultWallet: {} },
     '@lib/enh/services': { Fund: { NO_ESTIMATE_FLAG: '暂无估值', ...api } },
     '@/utils/enums': { FundApiType: { Eastmoney: 0, Tencent: 1, Ant: 2, Fund10jqka: 3 } },
     '@/utils': { NotEmpty: (value) => value != null },
     '@/utils/adpters': { ChokeGroupAdapter: async (collectors) => Promise.all(collectors.map((fn) => fn())) },
+    '@/utils/dataSourceLog': { logDataSource: (trace) => traces.push(json(trace)) },
   });
 }
 
@@ -230,4 +231,60 @@ test('兼容数据源仅返回净值时，覆盖旧缓存中的估值状态', as
   assert.equal(fund.hasEstimate, false);
   assert.equal(fund.gsz, '1');
   assert.equal(fund.gszzl, '');
+});
+
+test('数据源日志区分所选来源和东方财富补齐数量，同一刷新使用同一编号', async () => {
+  const traces = [];
+  const api = helpers({
+    FromTencent: async (code) => code === '000001' ? response(code) : undefined,
+    GetFundResponsesFromEastMoney: async (codes) => codes.map((code) => response(code)),
+  }, traces);
+  await api.GetFunds([{ code: '000001' }, { code: '000002' }], 1);
+  assert.deepEqual(traces.map(({ stage }) => stage), ['start', 'primary', 'fallback', 'complete']);
+  assert.equal(new Set(traces.map(({ id }) => id)).size, 1);
+  assert.equal(traces[0].selected, '腾讯证券');
+  assert.equal(traces[1].loaded, 1);
+  assert.equal(traces[2].requested, 1);
+  assert.equal(traces[2].source, '东方财富（天天基金）');
+  assert.equal(traces[3].primary, 1);
+  assert.equal(traces[3].fallback, 1);
+  assert.equal(traces[3].failed, 0);
+});
+
+test('默认选择东方财富时，日志不会误报为兜底', async () => {
+  const traces = [];
+  const api = helpers({ GetFundResponsesFromEastMoney: async (codes) => codes.map((code) => response(code)) }, traces);
+  await api.GetFunds([{ code: '000001' }], 0);
+  assert.deepEqual(traces.map(({ stage }) => stage), ['start', 'complete']);
+  assert.equal(traces.at(-1).primary, 1);
+  assert.equal(traces.at(-1).fallback, 0);
+});
+
+test('空基金列表也记录所选数据源及跳过原因，不静默返回或发出请求', async () => {
+  const traces = [];
+  const unexpected = () => { throw new Error('空列表不应发出请求'); };
+  const api = helpers({ FromFund10jqka: unexpected, GetFundResponsesFromEastMoney: unexpected }, traces);
+  assert.deepEqual(json(await api.GetFunds([], 3)), []);
+  assert.equal(traces.length, 1);
+  assert.equal(traces[0].selected, '同花顺（爱基金）');
+  assert.equal(traces[0].stage, 'skip');
+  assert.equal(traces[0].total, 0);
+  assert.match(traces[0].reason, /列表为空/);
+});
+
+test('接口仅提供净值算获取成功，无估值和全部失败在日志中分别标明', async () => {
+  const traces = [];
+  const api = helpers({ FromFund10jqka: async (code) => response(code, { hasEstimate: false }) }, traces);
+  await api.GetFund('000001', 3);
+  assert.equal(traces.at(-1).primary, 1);
+  assert.equal(traces.at(-1).noEstimate, 1);
+  assert.equal(traces.at(-1).fallback, 0);
+
+  const failed = [];
+  const offline = helpers({ FromTencent: async () => undefined, FromEastmoney: async () => undefined }, failed);
+  await offline.GetFund('000001', 1);
+  assert.equal(failed.at(-1).loaded, 0);
+  assert.equal(failed.at(-1).fallback, 0);
+  assert.equal(failed.at(-1).failed, 1);
+  assert.equal(failed.find(({ stage }) => stage === 'fallback').requested, 1);
 });

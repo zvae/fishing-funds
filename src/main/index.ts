@@ -36,6 +36,7 @@ import {
 } from './util';
 import HttpClient from './httpClient';
 import { restartApplication } from './lifecycle';
+import type { DataSourceTrace } from '../lib/dataSourceTrace';
 import * as Enums from '../renderer/utils/enums';
 
 let mb: Menubar;
@@ -272,8 +273,12 @@ function main() {
       win?.webContents.send('sync-store-data', config);
     });
   });
+  ipcMain.handle('data-source-log', (_event, trace: DataSourceTrace) => {
+    if (import.meta.env.DEV) console.info('[fund-source]', JSON.stringify(trace));
+  });
   ipcMain.handle('request', async (event, { url, config }) => {
     const httpClient = new HttpClient();
+    httpClient.debug = import.meta.env.DEV;
     // 系统代理需要实时检测代理地址
     if (proxyMode === 'system') {
       const proxyContent = await event.sender.session.resolveProxy('localhost');

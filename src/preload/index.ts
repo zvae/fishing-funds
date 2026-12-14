@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { DataSourceTrace } from '@lib/dataSourceTrace';
 
 contextBridge.exposeInMainWorld('contextModules', {
   request: async (url: string, config: any) => ipcRenderer.invoke('request', { url, config }),
+  diagnostics: {
+    dataSource: (trace: DataSourceTrace) => ipcRenderer.invoke('data-source-log', trace),
+  },
   process: {
     production: import.meta.env.PROD,
     platform: process.platform,

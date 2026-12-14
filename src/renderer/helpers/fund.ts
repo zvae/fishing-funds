@@ -5,6 +5,27 @@ import * as Services from '@lib/enh/services';
 import * as Enums from '@/utils/enums';
 import * as Utils from '@/utils';
 import * as Adapters from '@/utils/adpters';
+import { logDataSource } from '@/utils/dataSourceLog';
+import type { DataSourceTrace } from '@lib/dataSourceTrace';
+
+const sourceNames = {
+  [Enums.FundApiType.Eastmoney]: '东方财富（天天基金）',
+  [Enums.FundApiType.Tencent]: '腾讯证券',
+  [Enums.FundApiType.Ant]: '蚂蚁基金',
+  [Enums.FundApiType.Fund10jqka]: '同花顺（爱基金）',
+};
+let nextTraceId = 0;
+
+function createFundTrace(apiType: Enums.FundApiType, total: number) {
+  const base = {
+    id: `fund-${Date.now().toString(36)}-${++nextTraceId}`,
+    selected: sourceNames[apiType] || sourceNames[Enums.FundApiType.Eastmoney],
+    total,
+  };
+  return (stage: DataSourceTrace['stage'], details: Partial<Omit<DataSourceTrace, 'id' | 'selected' | 'total' | 'stage'>> = {}) => {
+    logDataSource({ ...base, stage, ...details });
+  };
+}
 
 export function GetFundConfig(walletCode: string, walletsConfig: Wallet.SettingItem[]) {
   const walletConfig = walletsConfig.find(({ code }) => code === walletCode) || defaultWallet;
@@ -75,7 +96,12 @@ async function GetSelectedFund(code: string, apiType: Enums.FundApiType) {
 
 export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: Enums.FundApiType) {
   const codes = [...new Set(config.map(({ code }) => code).filter(Boolean))];
-  if (!codes.length) return [];
+  const trace = createFundTrace(fundApiTypeSetting, codes.length);
+  if (!codes.length) {
+    trace('skip', { reason: '本次基金查询列表为空，未发出估值请求；基金数据源设置不影响股票行情' });
+    return [];
+  }
+  trace('start');
   const legacyApi = [Enums.FundApiType.Tencent, Enums.FundApiType.Ant, Enums.FundApiType.Fund10jqka].includes(fundApiTypeSetting);
   const funds = legacyApi
     ? await Adapters.ChokeGroupAdapter(codes.map((code) => () => GetSelectedFund(code, fundApiTypeSetting)), 3, 500)
@@ -83,22 +109,49 @@ export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: E
   const fundMap = new Map(funds.filter(Utils.NotEmpty).map((fund) => [fund.fundcode!, fund]));
   // 只为失败的代码批量兜底；天天基金仍按 50 只拆分请求。
   const missing = codes.filter((code) => !fundMap.has(code));
+  const primaryLoaded = fundMap.size;
+  if (legacyApi) trace('primary', { loaded: primaryLoaded, failed: missing.length });
   if (missing.length) {
+    if (legacyApi) trace('fallback', {
+      source: sourceNames[Enums.FundApiType.Eastmoney],
+      requested: missing.length,
+      reason: '所选数据源请求失败、返回空数据或数据未通过校验',
+    });
     const fallback = await Services.Fund.GetFundResponsesFromEastMoney(missing);
     fallback.forEach((fund, index) => {
       const normalized = NormalizeFund(fund, missing[index]);
       if (normalized) fundMap.set(normalized.fundcode!, normalized);
     });
   }
-  return codes.map((code) => fundMap.get(code)).filter(Utils.NotEmpty);
+  const result = codes.map((code) => fundMap.get(code)).filter(Utils.NotEmpty);
+  trace('complete', {
+    loaded: result.length,
+    primary: legacyApi ? primaryLoaded : result.length,
+    fallback: legacyApi ? result.length - primaryLoaded : 0,
+    failed: codes.length - result.length,
+    noEstimate: result.filter((fund) => !fund.hasEstimate).length,
+  });
+  return result;
 }
 
 export async function GetFund(code: string, fundApiTypeSetting: Enums.FundApiType) {
+  const trace = createFundTrace(fundApiTypeSetting, 1);
+  trace('start');
   const fund = await GetSelectedFund(code, fundApiTypeSetting);
-  if (fund) return fund;
-  if (fundApiTypeSetting !== Enums.FundApiType.Eastmoney) {
-    return GetSelectedFund(code, Enums.FundApiType.Eastmoney);
+  trace('primary', { loaded: fund ? 1 : 0, failed: fund ? 0 : 1 });
+  let result = fund;
+  if (!fund && fundApiTypeSetting !== Enums.FundApiType.Eastmoney) {
+    trace('fallback', {
+      source: sourceNames[Enums.FundApiType.Eastmoney], requested: 1,
+      reason: '所选数据源请求失败、返回空数据或数据未通过校验',
+    });
+    result = await GetSelectedFund(code, Enums.FundApiType.Eastmoney);
   }
+  trace('complete', {
+    loaded: result ? 1 : 0, primary: fund ? 1 : 0, fallback: !fund && result ? 1 : 0,
+    failed: result ? 0 : 1, noEstimate: result && !result.hasEstimate ? 1 : 0,
+  });
+  return result;
 }
 
 export function CalcFund(fund: Fund.ResponseItem & Fund.FixData, codeMap: Fund.CodeMap) {
