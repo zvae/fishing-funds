@@ -141,7 +141,7 @@ test('日K使用未复权日线、股转手，并用当日快照更新最后一�
   assert.equal(rows[1].zdf, ((1277.8 / 1256 - 1) * 100).toFixed(2));
 });
 
-test('指数只在近 5 年范围内提供日K，行情走势沿用东方财富分时', async () => {
+test('指数只在近 5 年范围内提供日K，行情走势使用独立的分时服务', async () => {
   const { api } = openApi();
   const caps = api.createThsOpenCapabilities(trends);
   assert.equal(caps.index.GetKFromEastmoney.supports('1.000001', 1, 101), true);
@@ -161,4 +161,43 @@ test('合并开放平台能力时保留已有服务和校验函数', () => {
   assert.deepEqual(merged.quote.providers, { 1: 'tencent', 4: 'open' });
   assert.equal(merged.quote.valid, valid);
   assert.deepEqual(merged.extra.providers, { 4: 'x' });
+});
+
+test('服务入口中的开放平台行情使用独立分时路由，价格成功不受分时失败影响', async () => {
+  for (const hasMinutes of [true, false]) {
+    const types = { FundApiType: { Eastmoney: 0, Tencent: 1, Ant: 2, Fund10jqka: 3, ThsOpenApi: 4 } };
+    const traces = [];
+    const { api: ths } = openApi();
+    const { routeEastmoneyServices } = load('src/lib/enh/services/dataSourceRouter.ts', {
+      '@/utils/enums': types,
+      '@/utils/dataSourcePreference': { getDataSource: () => 4 },
+      '@/utils/dataSourceLog': { logDataSource: (trace) => traces.push(trace) },
+    });
+    const caps = load('src/lib/enh/services/marketProviders.ts', {
+      '@/utils/enums': types,
+      '@/utils/request': async (_url, { searchParams }) => ({ body: hasMinutes ? { code: 0, data: {
+        [searchParams.code]: { data: { date: '20261215', data: ['0930 10.00 100 100000'] } },
+      } } : {} }),
+    });
+    let eastmoney = 0;
+    const mocks = {
+      './fund': {}, './quotation': {}, './time': {}, './coin': {}, './news': {}, './exchange': {}, './log': {},
+      './stock': { FromEastmoney: () => assert.fail('价格应来自开放平台'), GetTrendFromEastmoney: async () => { eastmoney++; return { trends: [] }; } },
+      './zindex': { FromEastmoney: () => assert.fail('价格应来自开放平台'), GetTrendFromEastmoney: async () => { eastmoney++; return []; } },
+      './dataSourceRouter': { routeEastmoneyServices }, './marketProviders': caps, './thsOpenApi': ths, '@/utils/enums': types,
+    };
+    const services = load('src/lib/enh/services/index.ts', mocks);
+    const [stock, index] = await Promise.all([services.Stock.FromEastmoney('1.600519'), services.Zindex.FromEastmoney('1.000001')]);
+    assert.equal(stock.zx, 1277.8);
+    assert.equal(index.zsz, 1277.8);
+    assert.equal(stock.trends.length, Number(hasMinutes));
+    assert.equal(index.trends.length, Number(hasMinutes));
+    assert.equal(eastmoney, hasMinutes ? 0 : 2);
+    const completed = traces.filter((trace) => trace.stage === 'complete');
+    assert.equal(completed.length, 4);
+    assert.equal(completed.filter((trace) => trace.operation === 'FromEastmoney' && trace.source === '同花顺开放平台' && trace.failed === 0).length, 2);
+    const minuteTraces = completed.filter((trace) => trace.operation === 'GetTrendFromEastmoney');
+    assert.equal(minuteTraces.every((trace) => trace.source === (hasMinutes ? '腾讯证券' : '东方财富（天天基金）')), true);
+    assert.equal(minuteTraces.every((trace) => trace.failed === Number(!hasMinutes)), true);
+  }
 });

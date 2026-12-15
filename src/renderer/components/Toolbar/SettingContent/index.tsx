@@ -315,7 +315,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
                       <div className={styles.sourceHint}>
                         优先使用所选服务获取基金及支持的股票、指数行情。未覆盖的市场、周期、板块、持仓等数据，
                         或接口请求失败时，自动回退东方财富。蚂蚁基金目前仅支持基金；货币行情独立使用 CoinGecko。
-                        同花顺开放平台需填写 API Key，仅提供沪深 A 股与交易所指数的行情和日K，基金估值、分时仍来自东方财富。
+                        同花顺开放平台需填写 API Key，提供沪深 A 股与交易所指数的行情和日K；分时依次尝试腾讯、同花顺网页源和东方财富，基金估值仍来自天天基金。
                       </div>
                     </div>
                   </StandCard>

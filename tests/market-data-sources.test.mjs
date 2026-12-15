@@ -16,7 +16,7 @@ function load(path, mocks) {
   return module.exports;
 }
 
-const types = { FundApiType: { Eastmoney: 0, Tencent: 1, Ant: 2, Fund10jqka: 3 } };
+const types = { FundApiType: { Eastmoney: 0, Tencent: 1, Ant: 2, Fund10jqka: 3, ThsOpenApi: 4 } };
 function router(source = 1) {
   const traces = [];
   const selection = { value: source };
@@ -83,7 +83,7 @@ test('切换设置后使用最新来源，直接选东方财富不会误报兜�
 });
 
 function providers(request = async () => ({})) {
-  return load('src/lib/enh/services/marketProviders.ts', { '@/utils/request': request });
+  return load('src/lib/enh/services/marketProviders.ts', { '@/utils/request': request, '@/utils/enums': types });
 }
 
 function tencentRow(symbol = 'sh600000', code = '600000') {
@@ -186,4 +186,104 @@ test('所选服务不支持的单只证券兜底，不丢弃同批次其他服�
   assert.deepEqual(result.map((r) => r.source), ['ths', 'eastmoney']);
   assert.deepEqual(fallbacks, ['116.00700']);
   assert.equal(new Set(traces.map((trace) => trace.id)).size, 2);
+});
+
+const minuteBody = (symbol) => ({ body: { code: 0, data: { [symbol]: { data: {
+  date: '20261215', data: ['0930 10.00 100 100000', '0931 10.01 150 150100'],
+} } } } });
+
+test('选择开放平台时股票分时由腾讯提供，日志如实记录来源且不请求东方财富', async () => {
+  const { wrap, traces } = router(4);
+  const requests = [];
+  const { stockCapabilities } = providers(async (url, options) => {
+    requests.push(url);
+    assert.equal(options.searchParams.code, 'sh600000');
+    return minuteBody('sh600000');
+  });
+  const api = wrap({ GetTrendFromEastmoney: () => assert.fail('不应请求东方财富') }, 'stock', stockCapabilities);
+  const result = await api.GetTrendFromEastmoney('1.600000');
+  assert.equal(result.trends.length, 2);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /web\.ifzq\.gtimg\.cn/);
+  assert.equal(traces.at(-1).selected, '同花顺开放平台');
+  assert.equal(traces.at(-1).source, '腾讯证券');
+  assert.equal(traces.at(-1).fallback, 1);
+  assert.equal(traces.at(-1).failed, 0);
+  assert.match(traces.at(-1).reason, /未接入/);
+});
+
+test('腾讯分时异常或为空时使用同花顺网页源，不把它冒充开放平台', async () => {
+  for (const thrown of [false, true]) {
+    const { wrap, traces } = router(4);
+    const requests = [];
+    const { stockCapabilities } = providers(async (url) => {
+      requests.push(url);
+      if (url.includes('gtimg.cn')) {
+        if (thrown) throw new Error('socket closed');
+        return { body: { code: 0, data: {} } };
+      }
+      return { body: 'quotebridge_v6_time_hs_600000_last({"hs_600000":{"date":"20261215","data":"0930,10.00,100000,10.00,10000"}})' };
+    });
+    const api = wrap({ GetTrendFromEastmoney: () => assert.fail() }, 'stock', stockCapabilities);
+    assert.equal((await api.GetTrendFromEastmoney('1.600000')).trends[0].last, 10);
+    assert.equal(requests.length, 2);
+    assert.equal(traces.at(-1).source, '同花顺（爱基金）');
+    assert.equal(traces.at(-1).failed, 0);
+    assert.match(traces.at(-1).reason, /腾讯证券请求失败/);
+  }
+});
+
+test('两个分时备用源均失败后只请求一次东方财富，失败原因保留在完成日志', async () => {
+  const { wrap, traces } = router(4);
+  const requests = [];
+  const { stockCapabilities } = providers(async (url) => { requests.push(url); return {}; });
+  let eastmoney = 0;
+  const api = wrap({ GetTrendFromEastmoney: async () => { eastmoney++; return { trends: [] }; } }, 'stock', stockCapabilities);
+  const [first, second] = await Promise.all([api.GetTrendFromEastmoney('1.600000'), api.GetTrendFromEastmoney('1.600000')]);
+  assert.deepEqual(first, { trends: [] });
+  assert.strictEqual(first, second);
+  await api.GetTrendFromEastmoney('1.600000'); // 失败后立即重复读取也不会重复网络请求。
+  assert.equal(requests.length, 2);
+  assert.equal(eastmoney, 1);
+  assert.equal(traces.filter((t) => t.stage === 'complete').length, 1);
+  assert.equal(traces.at(-1).source, '东方财富（天天基金）');
+  assert.equal(traces.at(-1).failed, 1);
+  assert.match(traces.at(-1).reason, /东方财富.*失败/);
+});
+
+test('指数多日分时保留天数，腾讯失败时跳过仅支持单日的同花顺网页源', async () => {
+  const { wrap, traces } = router(4);
+  const requests = [];
+  const { indexCapabilities } = providers(async (url) => { requests.push(url); return {}; });
+  const expected = [{ time: '2026-12-15 09:30', price: 3300, cjl: 1 }];
+  const api = wrap({ GetTrendFromEastmoney: async (code, days) => {
+    assert.equal(code, '1.000001');
+    assert.equal(days, 5);
+    return expected;
+  } }, 'index', indexCapabilities);
+  assert.deepEqual(await api.GetTrendFromEastmoney('1.000001', 5), expected);
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /day\/query$/);
+  assert.equal(traces.at(-1).source, '东方财富（天天基金）');
+  assert.equal(traces.at(-1).failed, 0);
+});
+
+test('分时共享窗口到期后恢复请求，按设置、证券和天数隔离缓存', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const { wrap, selection } = router(4);
+  let calls = 0;
+  const { indexCapabilities } = providers(async (_url, options) => { calls++; return minuteBody(options.searchParams.code); });
+  const api = wrap({ GetTrendFromEastmoney: async () => { calls++; return []; } }, 'index', indexCapabilities);
+  await api.GetTrendFromEastmoney('1.000001', 1);
+  await api.GetTrendFromEastmoney('1.000001', 1);
+  assert.equal(calls, 1);
+  t.mock.timers.tick(5001);
+  await api.GetTrendFromEastmoney('1.000001', 1);
+  assert.equal(calls, 2);
+  await api.GetTrendFromEastmoney('1.000001', 2);
+  await api.GetTrendFromEastmoney('0.399001', 1);
+  assert.equal(calls, 4);
+  selection.value = 0;
+  await api.GetTrendFromEastmoney('1.000001', 1);
+  assert.equal(calls, 5);
 });

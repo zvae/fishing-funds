@@ -1,4 +1,5 @@
 import request from '@/utils/request';
+import { FundApiType } from '@/utils/enums';
 
 type Kind = 'stock' | 'index';
 type Quote = Stock.ResponseItem & { hs: number; zf: number; cjl: number; cje: number; zss: number;
@@ -267,7 +268,8 @@ export const stockCapabilities = {
   GetTrendFromEastmoney: { providers: {
     1: { supports: aShare, load: async (s: string) => ({ trends: await tencentMinutes(s) }) },
     3: { supports: (s: string) => !!thsSymbol(s), load: async (s: string) => ({ trends: await thsMinutes(s, 'stock') }) },
-  }, valid: trendValid },
+  }, valid: trendValid,
+    fallbacks: { [FundApiType.ThsOpenApi]: [FundApiType.Tencent, FundApiType.Fund10jqka] }, reuseMs: 5000 },
   GetKFromEastmoney: { providers: {
     1: { supports: (s: string, k: number, n = 10000) => aShare(s) && [101, 102, 103].includes(k) && n > 0 && n <= 640,
       load: (s: string, k: number, n = 10000) => tencentK(s, k, n) },
@@ -286,7 +288,7 @@ export const indexCapabilities = {
       load: async (s: string, days: number) => (await tencentMinutes(s, days)).map((p) => ({ time: p.datetime, price: p.last, cjl: p.volume })) },
     3: { supports: (s: string, days: number) => !!thsSymbol(s, 'index') && days === 1,
       load: async (s: string) => (await thsMinutes(s, 'index')).map((p) => ({ time: p.datetime, price: p.last, cjl: p.volume })) },
-  } },
+  }, fallbacks: { [FundApiType.ThsOpenApi]: [FundApiType.Tencent, FundApiType.Fund10jqka] }, reuseMs: 5000 },
   GetKFromEastmoney: { providers: {
     1: { supports: (s: string, years: number, k: number) => aShare(s) && [101, 102, 103].includes(k) &&
         years > 0 && indexHistory(years, k).count <= 640,

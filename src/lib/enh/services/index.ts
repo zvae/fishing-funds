@@ -7,8 +7,11 @@ import { stockCapabilities, indexCapabilities } from './marketProviders';
 import { createThsOpenCapabilities, withProvider } from './thsOpenApi';
 import { FundApiType } from '@/utils/enums';
 
-// 开放平台没有分时，走势图直接调用未经路由的东方财富分时，避免重复记录回退日志。
-const thsOpen = createThsOpenCapabilities({ stockTrend: stock.GetTrendFromEastmoney, indexTrend: zindex.GetTrendFromEastmoney });
+// 开放平台没有分时，走势图单独路由到备用来源，并记录实际来源；闭包在服务初始化后执行。
+const thsOpen = createThsOpenCapabilities({
+  stockTrend: (secid) => Stock.GetTrendFromEastmoney(secid),
+  indexTrend: (secid, days) => Zindex.GetTrendFromEastmoney(secid, days),
+});
 
 // 基金估值保留批量回退逻辑；持仓/详情等东方财富专属数据单独记录能力回退。
 const fundDetails = Object.fromEntries(Object.entries(fund).filter(([key]) => /Eastmoney|EastMoney|Easymoney/.test(key)));

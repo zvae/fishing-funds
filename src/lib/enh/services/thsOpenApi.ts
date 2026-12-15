@@ -3,7 +3,7 @@ import { getThsOpenApiKey } from '@/utils/dataSourcePreference';
 
 /**
  * 同花顺开放平台（https://fuyao.aicubes.cn）行情服务，需用户自备 API Key。
- * 公开接口只覆盖沪深 A 股、交易所指数的行情快照与日 K；分时、基金盘中估值不在公开范围内，仍由东方财富提供。
+ * 此适配器提供沪深 A 股、交易所指数的行情快照与日 K；分时由独立路由选择备用来源。
  */
 const BASE_URL = 'https://fuyao.aicubes.cn';
 const DAY = 86_400_000;
@@ -237,13 +237,13 @@ export async function openIndexDailyK(secid: string, years: number) {
   return withChanges(mergeOpenDailyQuote(parseOpenBars(data?.item), quote)).filter((row) => row.date >= range.begin);
 }
 
-type EastmoneyTrends = {
+type MarketTrends = {
   stockTrend: (secid: string) => Promise<{ trends?: any[] } | undefined>;
   indexTrend: (secid: string, days: number) => Promise<any[] | undefined>;
 };
 
-/** 开放平台没有分时数据，行情中的走势图继续使用东方财富。 */
-export function createThsOpenCapabilities(eastmoney: EastmoneyTrends) {
+/** 开放平台没有分时数据，行情中的走势图通过注入的分时路由获取。 */
+export function createThsOpenCapabilities(marketTrends: MarketTrends) {
   const stockSupported = (secid: string) => openApiAvailable() && !!openSymbol(secid);
   const indexSupported = (secid: string) => openApiAvailable() && !!openSymbol(secid, 'index');
   return {
@@ -251,7 +251,7 @@ export function createThsOpenCapabilities(eastmoney: EastmoneyTrends) {
       FromEastmoney: {
         supports: stockSupported,
         load: async (secid: string) => {
-          const [quote, trend] = await Promise.all([openQuote(secid, 'stock'), eastmoney.stockTrend(secid).catch(() => undefined)]);
+          const [quote, trend] = await Promise.all([openQuote(secid, 'stock'), marketTrends.stockTrend(secid).catch(() => undefined)]);
           return quote ? { ...quote, trends: trend?.trends || [] } : undefined;
         },
       },
@@ -262,7 +262,7 @@ export function createThsOpenCapabilities(eastmoney: EastmoneyTrends) {
       FromEastmoney: {
         supports: indexSupported,
         load: async (secid: string) => {
-          const [q, trends] = await Promise.all([openQuote(secid, 'index'), eastmoney.indexTrend(secid, 1).catch(() => [])]);
+          const [q, trends] = await Promise.all([openQuote(secid, 'index'), marketTrends.indexTrend(secid, 1).catch(() => [])]);
           return q ? { name: q.name, zindexCode: q.code, type: q.market, code: q.secid, zsz: q.zx, zs: q.zs, jk: q.jk,
             zg: q.zg, zd: q.zd, zdd: q.zdd, zdf: q.zdf, hs: q.hs, zf: q.zf, time: q.time, trends: trends || [] } : undefined;
         },
