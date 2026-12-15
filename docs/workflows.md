@@ -29,6 +29,8 @@ pnpm build
 
 普通构建只有仓库读取权限。只有汇总 Release 草稿的任务使用 `contents: write`。不需要 `SSH_KEY`、Homebrew Token、WinGet Token 或 Codecov Token。
 
+macOS 构建固定使用 `macos-15-intel`，仍打包 x64 和 arm64 两种架构。`macos-latest` 当前使用 ARM64 runner；2026-12-15 两次任务因该资源池容量不足，未启动任何步骤便在约 15 分钟后失败，因此改用 Intel runner。若出现 `The job was not acquired by Runner of type hosted even after multiple attempts`，应先检查 runner 分配及容量注释。
+
 依赖安装使用 `--frozen-lockfile`，不会在 CI 中更新依赖。Dependabot 每周向默认分支提出 npm 依赖和 GitHub Actions 更新。
 
 ## 正式发布

@@ -26,7 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Avoid the capacity-constrained macOS arm64 runner pool; package both architectures below.
+          - os: macos-15-intel
             target: mac
           - os: windows-latest
             target: win
