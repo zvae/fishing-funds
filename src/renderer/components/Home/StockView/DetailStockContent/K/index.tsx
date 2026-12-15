@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useRequest } from 'ahooks';
+import { useDataSourceRequest as useRequest } from '@/utils/hooks/dataSource';
 import { IndicatorFormula } from 'hxc3-indicator-formula';
 
 import ChartCard from '@/components/Card/ChartCard';

@@ -274,7 +274,9 @@ function main() {
     });
   });
   ipcMain.handle('data-source-log', (_event, trace: DataSourceTrace) => {
-    if (import.meta.env.DEV) console.info('[fund-source]', JSON.stringify(trace));
+    if (import.meta.env.DEV) {
+      console.info(trace.domain && trace.domain !== 'fund' ? '[market-source]' : '[fund-source]', JSON.stringify(trace));
+    }
   });
   ipcMain.handle('request', async (event, { url, config }) => {
     const httpClient = new HttpClient();

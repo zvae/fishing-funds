@@ -12,6 +12,7 @@ import walletReducer, { WalletState } from '@/store/features/wallet';
 import webReducer, { WebState } from '@/store/features/web';
 import zindexReducer, { ZindexState } from '@/store/features/zindex';
 import translateReducer, { TranslateState } from '@/store/features/translate';
+import { registerDataSourceReader } from '@/utils/dataSourcePreference';
 
 const { production } = window.contextModules.process;
 
@@ -39,6 +40,8 @@ const store = configureStore({
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(middleware),
   devTools: !production,
 });
+
+registerDataSourceReader(() => store.getState().setting.systemSetting.fundApiTypeSetting);
 
 /* Types */
 export type StoreState = {

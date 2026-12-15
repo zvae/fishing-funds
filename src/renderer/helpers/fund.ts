@@ -98,7 +98,7 @@ export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: E
   const codes = [...new Set(config.map(({ code }) => code).filter(Boolean))];
   const trace = createFundTrace(fundApiTypeSetting, codes.length);
   if (!codes.length) {
-    trace('skip', { reason: '本次基金查询列表为空，未发出估值请求；基金数据源设置不影响股票行情' });
+    trace('skip', { reason: '本次基金查询列表为空，未发出基金估值请求' });
     return [];
   }
   trace('start');

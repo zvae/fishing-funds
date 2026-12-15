@@ -1,6 +1,6 @@
 import React from 'react';
 import clsx from 'clsx';
-import { useRequest } from 'ahooks';
+import { useDataSourceRequest as useRequest } from '@/utils/hooks/dataSource';
 import { message, Tabs } from 'antd';
 
 import Trend from '@/components/Home/StockView/DetailStockContent/Trend';

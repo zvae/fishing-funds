@@ -1,5 +1,5 @@
 import React from 'react';
-import { useRequest } from 'ahooks';
+import { useDataSourceRequest as useRequest } from '@/utils/hooks/dataSource';
 
 import ChartCard from '@/components/Card/ChartCard';
 import ExportTitleBar from '@/components/ExportTitleBar';

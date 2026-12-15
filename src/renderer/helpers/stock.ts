@@ -89,7 +89,12 @@ export async function GetStocks(config: Stock.SettingItem[]) {
 }
 
 export async function GetStock(secid: string) {
-  return Services.Stock.FromEastmoney(secid);
+  const stock = await Services.Stock.FromEastmoney(secid);
+  if (stock && !stock.trends.length) {
+    const { trends } = await Services.Stock.GetTrendFromEastmoney(secid);
+    return { ...stock, trends };
+  }
+  return stock;
 }
 
 export function SortStock({

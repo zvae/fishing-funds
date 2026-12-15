@@ -459,8 +459,14 @@ export function useMappingLocalToSystemSetting() {
   const { hotkeySetting: translateHotkey } = useAppSelector((state) => state.translate.translateSetting);
 
   const loadFunds = useLoadFunds({ enableLoading: true, autoFix: true });
+  const loadStocks = useLoadWalletsStocks();
+  const loadZindexs = useLoadZindexs({ enableLoading: true });
+  const loadQuotations = useLoadQuotations({ enableLoading: true });
   useAfterMountedEffect(() => {
     loadFunds();
+    loadStocks();
+    loadZindexs();
+    loadQuotations();
   }, [fundApiTypeSetting]);
 
   useIpcRendererListener('nativeTheme-updated', (e, data) => {

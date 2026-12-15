@@ -1,4 +1,8 @@
 export type DataSourceTrace = {
+  domain?: 'fund' | 'stock' | 'index' | 'quotation';
+  operation?: string;
+  unit?: 'request';
+  items?: number;
   id: string;
   stage: 'start' | 'primary' | 'fallback' | 'complete' | 'skip';
   selected: string;

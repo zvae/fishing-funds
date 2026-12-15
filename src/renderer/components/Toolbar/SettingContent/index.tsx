@@ -276,7 +276,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
                 <div className={styles.content}>
                   <StandCard
                     icon={<RiLineChartLine />}
-                    title="数据来源"
+                    title="行情数据源（不可用时回退东方财富）"
                     extra={
                       <div className={styles.guide}>
                         <Guide list={APIOptions.map(({ name, recommond }) => ({ name, text: recommond }))} />
@@ -292,7 +292,8 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
                         ))}
                       </Radio.Group>
                       <div className={styles.sourceHint}>
-                        推荐使用天天基金新版接口。其他数据源不可用时，自动回退到天天基金。
+                        优先使用所选服务获取基金及支持的股票、指数行情。未覆盖的市场、周期、板块、持仓等数据，
+                        或接口请求失败时，自动回退东方财富。蚂蚁基金目前仅支持基金；货币行情独立使用 CoinGecko。
                       </div>
                     </div>
                   </StandCard>
