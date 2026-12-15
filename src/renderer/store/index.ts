@@ -12,7 +12,7 @@ import walletReducer, { WalletState } from '@/store/features/wallet';
 import webReducer, { WebState } from '@/store/features/web';
 import zindexReducer, { ZindexState } from '@/store/features/zindex';
 import translateReducer, { TranslateState } from '@/store/features/translate';
-import { registerDataSourceReader } from '@/utils/dataSourcePreference';
+import { registerDataSourceReader, registerThsOpenApiKeyReader } from '@/utils/dataSourcePreference';
 
 const { production } = window.contextModules.process;
 
@@ -42,6 +42,7 @@ const store = configureStore({
 });
 
 registerDataSourceReader(() => store.getState().setting.systemSetting.fundApiTypeSetting);
+registerThsOpenApiKeyReader(() => store.getState().setting.systemSetting.thsOpenApiKeySetting || '');
 
 /* Types */
 export type StoreState = {

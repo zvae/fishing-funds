@@ -22,6 +22,7 @@ export type SettingState = {
 
 export const defaultSystemSetting: System.Setting = {
   fundApiTypeSetting: Enums.FundApiType.Eastmoney,
+  thsOpenApiKeySetting: '',
 
   themeColorTypeSetting: Enums.ThemeColorType.Default,
   customThemeColorSetting: '',

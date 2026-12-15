@@ -202,3 +202,25 @@
   font-size: 12px;
   color: var(--secondary-main-text-color);
 }
+
+/* 密码框外层有 affix wrapper，需覆盖 .setting input 的 50% 宽度和边框 */
+.setting > section.apiKey {
+  justify-content: flex-start;
+  gap: 8px;
+
+  label,
+  a {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .apiKeyInput {
+    flex: 1;
+    min-width: 0;
+
+    input {
+      width: 100%;
+      border: none;
+    }
+  }
+}

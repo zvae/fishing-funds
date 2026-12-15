@@ -59,6 +59,11 @@ export const APIOptions = [
     code: Enums.FundApiType.Tencent,
     recommond: '兼容接口，可能不可用',
   },
+  {
+    name: '同花顺开放平台',
+    code: Enums.FundApiType.ThsOpenApi,
+    recommond: '官方接口，需 API Key；仅沪深 A 股与指数行情、日K',
+  },
 ];
 
 const presetColors = [
@@ -79,6 +84,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
   const sortableRef = useAutoDestroySortableRef();
   const {
     fundApiTypeSetting,
+    thsOpenApiKeySetting,
     themeColorTypeSetting,
     customThemeColorSetting,
     alwaysOnTopSetting,
@@ -117,6 +123,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
   const isUpdateAvaliable = !!updateInfo.version;
   // 数据来源
   const [fundapiType, setFundApiType] = useState(fundApiTypeSetting);
+  const [thsOpenApiKey, setThsOpenApiKey] = useState(thsOpenApiKeySetting || '');
   // 外观设置
   const [themeColorType, setThemeColorType] = useState(themeColorTypeSetting);
   const [customThemeColor, setCustomThemeColor] = useState(customThemeColorSetting);
@@ -170,6 +177,7 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
     dispatch(
       setSystemSettingAction({
         fundApiTypeSetting: fundapiType,
+        thsOpenApiKeySetting: thsOpenApiKey.trim(),
         themeColorTypeSetting: themeColorType,
         customThemeColorSetting: customThemeColor || originPrimaryColor,
         alwaysOnTopSetting: alwaysOnTop,
@@ -291,9 +299,23 @@ const SettingContent: React.FC<SettingContentProps> = (props) => {
                           </Radio>
                         ))}
                       </Radio.Group>
+                      {fundapiType === Enums.FundApiType.ThsOpenApi && (
+                        <section className={styles.apiKey}>
+                          <label>API Key：</label>
+                          <Input.Password
+                            size="small"
+                            className={styles.apiKeyInput}
+                            value={thsOpenApiKey}
+                            placeholder="登录开放平台后创建"
+                            onChange={(e) => setThsOpenApiKey(e.target.value)}
+                          />
+                          <a onClick={() => shell.openExternal('https://fuyao.aicubes.cn/admin/')}>申请</a>
+                        </section>
+                      )}
                       <div className={styles.sourceHint}>
                         优先使用所选服务获取基金及支持的股票、指数行情。未覆盖的市场、周期、板块、持仓等数据，
                         或接口请求失败时，自动回退东方财富。蚂蚁基金目前仅支持基金；货币行情独立使用 CoinGecko。
+                        同花顺开放平台需填写 API Key，仅提供沪深 A 股与交易所指数的行情和日K，基金估值、分时仍来自东方财富。
                       </div>
                     </div>
                   </StandCard>

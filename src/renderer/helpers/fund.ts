@@ -13,6 +13,7 @@ const sourceNames = {
   [Enums.FundApiType.Tencent]: '腾讯证券',
   [Enums.FundApiType.Ant]: '蚂蚁基金',
   [Enums.FundApiType.Fund10jqka]: '同花顺（爱基金）',
+  [Enums.FundApiType.ThsOpenApi]: '同花顺开放平台',
 };
 let nextTraceId = 0;
 
@@ -72,6 +73,11 @@ function NormalizeFund(fund: Fund.ResponseItem | undefined, code: string): Fund.
   };
 }
 
+// 同花顺开放平台没有基金盘中估值，基金直接使用天天基金，避免误报为兜底。
+function FundSourceOf(apiType: Enums.FundApiType) {
+  return apiType === Enums.FundApiType.ThsOpenApi ? Enums.FundApiType.Eastmoney : apiType;
+}
+
 async function GetSelectedFund(code: string, apiType: Enums.FundApiType) {
   try {
     let fund: Fund.ResponseItem | undefined;
@@ -95,6 +101,7 @@ async function GetSelectedFund(code: string, apiType: Enums.FundApiType) {
 }
 
 export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: Enums.FundApiType) {
+  fundApiTypeSetting = FundSourceOf(fundApiTypeSetting);
   const codes = [...new Set(config.map(({ code }) => code).filter(Boolean))];
   const trace = createFundTrace(fundApiTypeSetting, codes.length);
   if (!codes.length) {
@@ -135,6 +142,7 @@ export async function GetFunds(config: Fund.SettingItem[], fundApiTypeSetting: E
 }
 
 export async function GetFund(code: string, fundApiTypeSetting: Enums.FundApiType) {
+  fundApiTypeSetting = FundSourceOf(fundApiTypeSetting);
   const trace = createFundTrace(fundApiTypeSetting, 1);
   trace('start');
   const fund = await GetSelectedFund(code, fundApiTypeSetting);

@@ -1,6 +1,7 @@
 declare namespace System {
   export interface Setting {
     fundApiTypeSetting: import('@/utils/enums').FundApiType; // 基金源
+    thsOpenApiKeySetting: string; // 同花顺开放平台 API Key
 
     themeColorTypeSetting: import('@/utils/enums').ThemeColorType;
     customThemeColorSetting: string;

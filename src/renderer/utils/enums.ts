@@ -9,6 +9,7 @@ export enum FundApiType {
   Tencent, // 腾讯证券
   Ant, // 支付宝-蚂蚁基金
   Fund10jqka, // 同花顺-爱基金
+  ThsOpenApi, // 同花顺开放平台（需 API Key）
 }
 
 export enum FundSortType {

@@ -8,6 +8,7 @@ export const sourceNames = {
   [FundApiType.Tencent]: '腾讯证券',
   [FundApiType.Ant]: '蚂蚁基金',
   [FundApiType.Fund10jqka]: '同花顺（爱基金）',
+  [FundApiType.ThsOpenApi]: '同花顺开放平台',
 };
 
 type Api = (...args: any[]) => any;

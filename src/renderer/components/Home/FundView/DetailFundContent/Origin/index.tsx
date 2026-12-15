@@ -44,7 +44,7 @@ const Origin: React.FC<OriginProps> = ({ code }) => {
       rowKey="code"
       size="small"
       columns={columns}
-      dataSource={APIOptions}
+      dataSource={APIOptions.filter(({ code }) => code !== Enums.FundApiType.ThsOpenApi)}
       pagination={{
         defaultPageSize: 5,
         hideOnSinglePage: true,
